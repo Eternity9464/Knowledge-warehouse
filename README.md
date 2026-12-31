@@ -1,0 +1,43 @@
+# 运维知识工作台
+
+访问：`http://10.18.4.11:8088/`。管理员账号为 `admin`，密码由部署时单独设置。
+
+## 使用
+
+登录后可使用三个页面：
+
+- **配置总览**：按设备类型、品牌和型号浏览网络设备配置，可搜索、新增、编辑、复制和删除。设备类型可自由录入，例如交换机、路由器、防火墙、无线 AP，或自定义类型。升级时原有配置自动归入“交换机”。
+- **网址收藏**：保存网址、分类和说明，可搜索、打开、编辑和删除。仅接受 HTTP/HTTPS 网址。
+- **文件存储**：多选或拖放上传文件，按文件名和类型筛选、下载或删除。文档、表格、图片、配置、代码、压缩包等文件均可保存；单文件最大 200 MB。下载以附件方式提供，不在浏览器中执行上传内容。
+
+## 部署与数据
+
+项目目录：`/opt/switch-config-kb`。SQLite 数据库：`/opt/switch-config-kb/data/knowledge.db`，文件内容存储在 `/opt/switch-config-kb/data/files/`。整个 `data` 目录由 Docker 挂载到容器的 `/data`，重建容器不会删除数据。配置文件 `.env` 存储会话密钥与管理员密码哈希，权限应保持 `600`。
+
+首次部署需先创建 `.env`，脚本会交互式设置 `admin` 密码并写入密码哈希，不会覆盖已有密钥。把 `compose.yaml` 中的绑定 IP 改成目标服务器地址后启动：
+
+```sh
+python3 init_env.py
+docker compose up -d --build
+```
+
+后续更新：
+
+```sh
+cd /opt/switch-config-kb
+docker compose up -d --build
+docker compose ps
+```
+
+备份数据库时使用 SQLite 在线备份接口，避免直接复制正在写入的 WAL 文件。同时备份 `data/files/` 中的文件：
+
+```sh
+python3 - <<'PY'
+import sqlite3
+with sqlite3.connect('/opt/switch-config-kb/data/knowledge.db') as source:
+    with sqlite3.connect('/opt/switch-config-kb/data/knowledge-backup.db') as target:
+        source.backup(target)
+PY
+```
+
+当前服务绑定 `10.18.4.11:8088`，使用内网 HTTP。若开放给不可信网络，应在反向代理配置 HTTPS，并把 `.env` 中的 `COOKIE_SECURE` 设为 `true` 后重建容器。
