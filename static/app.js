@@ -119,14 +119,51 @@ function render() {
   updateEditorSuggestions();
 }
 
+const pickerChoices = { brand: [], model: [] };
+
+function closePickers() {
+  for (const name of ['brand', 'model']) {
+    $(`${name}-options`).classList.add('hidden');
+    $(`field-${name}`).setAttribute('aria-expanded', 'false');
+    $(`${name}-toggle`).setAttribute('aria-expanded', 'false');
+  }
+}
+
+function renderPicker(name, showAll = false) {
+  const input = $(`field-${name}`);
+  const menu = $(`${name}-options`);
+  const query = showAll ? '' : input.value.trim().toLocaleLowerCase();
+  const matches = pickerChoices[name].filter((value) => value.toLocaleLowerCase().includes(query));
+  menu.replaceChildren(...matches.map((value) => {
+    const item = document.createElement('button');
+    item.type = 'button'; item.className = 'suggest-option'; item.setAttribute('role', 'option');
+    item.setAttribute('aria-selected', String(value === input.value)); item.textContent = value;
+    item.onclick = () => { input.value = value; input.dispatchEvent(new Event('input', { bubbles: true })); closePickers(); input.focus(); };
+    return item;
+  }));
+  if (!matches.length) {
+    const empty = document.createElement('span'); empty.className = 'suggest-empty';
+    empty.textContent = query ? '没有匹配项，可直接输入新名称' : `暂无已添加的${name === 'brand' ? '品牌' : '型号'}`;
+    menu.append(empty);
+  }
+}
+
+function openPicker(name, showAll = false) {
+  closePickers(); renderPicker(name, showAll);
+  $(`${name}-options`).classList.remove('hidden');
+  $(`field-${name}`).setAttribute('aria-expanded', 'true');
+  $(`${name}-toggle`).setAttribute('aria-expanded', 'true');
+}
+
 function updateEditorSuggestions() {
   const type = $('field-device-type').value.trim();
   const brand = $('field-brand').value.trim();
   const choices = unique(['交换机', '路由器', '防火墙', '无线AP', '负载均衡', ...state.entries.map((e) => e.device_type)]);
   $('device-type-options').replaceChildren(...choices.map((v) => option(v)));
   const typed = state.entries.filter((e) => !type || e.device_type === type);
-  $('brand-options').replaceChildren(...unique(typed.map((e) => e.brand)).map((v) => option(v)));
-  $('model-options').replaceChildren(...unique(typed.filter((e) => !brand || e.brand === brand).map((e) => e.model)).map((v) => option(v)));
+  pickerChoices.brand = unique(typed.map((e) => e.brand));
+  pickerChoices.model = unique(typed.filter((e) => !brand || e.brand === brand).map((e) => e.model));
+  for (const name of ['brand', 'model']) if (!$(`${name}-options`).classList.contains('hidden')) renderPicker(name);
 }
 
 async function loadEntries() {
@@ -164,7 +201,7 @@ function openEditor(id = null) {
   for (const field of ['device_type', 'brand', 'model', 'title', 'category', 'version', 'tags', 'content', 'notes']) {
     $('editor-form').elements[field].value = entry?.[field] || (field === 'device_type' ? (state.deviceType || '交换机') : field === 'brand' ? state.brand : field === 'model' ? state.model : '');
   }
-  updateEditorSuggestions(); $('editor-dialog').showModal(); $('field-device-type').focus();
+  closePickers(); updateEditorSuggestions(); $('editor-dialog').showModal(); $('field-device-type').focus();
 }
 
 async function saveEntry(event) {
@@ -377,8 +414,25 @@ document.addEventListener('DOMContentLoaded', async () => {
     } catch (_) { showToast('复制失败，请手动选择文本'); }
   };
   $('editor-form').onsubmit = saveEntry;
-  $('field-device-type').oninput = () => { $('field-model').value = ''; updateEditorSuggestions(); };
-  $('field-brand').oninput = () => { $('field-model').value = ''; updateEditorSuggestions(); };
+  $('field-device-type').oninput = () => { $('field-brand').value = ''; $('field-model').value = ''; closePickers(); updateEditorSuggestions(); };
+  $('field-brand').oninput = () => { $('field-model').value = ''; updateEditorSuggestions(); openPicker('brand'); };
+  $('field-model').oninput = () => openPicker('model');
+  for (const name of ['brand', 'model']) {
+    $(`${name}-toggle`).onclick = () => $(`${name}-options`).classList.contains('hidden') ? openPicker(name, true) : closePickers();
+    $(`field-${name}`).onkeydown = (event) => {
+      if (event.key === 'ArrowDown') { event.preventDefault(); openPicker(name, true); $(`${name}-options`).querySelector('button')?.focus(); }
+      if (event.key === 'Escape') closePickers();
+    };
+    $(`${name}-options`).onkeydown = (event) => {
+      if (event.key === 'Escape') { closePickers(); $(`field-${name}`).focus(); }
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        event.preventDefault(); const options = [...$(`${name}-options`).querySelectorAll('button')];
+        const next = options.indexOf(document.activeElement) + (event.key === 'ArrowDown' ? 1 : -1);
+        options[(next + options.length) % options.length]?.focus();
+      }
+    };
+  }
+  document.addEventListener('click', (event) => { if (!event.target.closest('.suggest-picker')) closePickers(); });
   $('new-bookmark-btn').onclick = () => openBookmarkEditor();
   $('bookmarks-empty-new').onclick = () => openBookmarkEditor();
   $('bookmark-form').onsubmit = saveBookmark;
