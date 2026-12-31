@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#101c2b">
   <title>运维知识工作台</title>
-  <link rel="stylesheet" href="/static/style.css?v=6">
-  <script src="/static/app.js?v=6" defer></script>
+  <link rel="stylesheet" href="/static/style.css?v=7">
+  <script src="/static/app.js?v=7" defer></script>
 </head>
 <body>
   <div id="login-screen" class="login-screen hidden">
@@ -18,13 +18,13 @@
     <aside class="sidebar" id="sidebar">
       <div class="brand-lockup"><div class="logo-mark">◇</div><div><strong>运维知识工作台</strong><small>OPS WORKSPACE</small></div></div>
       <div class="side-section-label">工作空间</div>
-      <button class="side-nav active" id="home-nav"><span class="nav-icon">▦</span> 配置总览 <span class="nav-arrow">›</span></button>
+      <button class="side-nav active" id="home-nav" aria-expanded="true" aria-controls="config-subnav"><span class="nav-icon">▦</span> 配置总览 <span class="nav-arrow">›</span></button>
+      <div id="config-subnav" class="config-subnav">
+        <div id="type-group"><div class="side-heading"><span>设备类型</span><span id="type-count" class="side-count">0</span></div><div id="type-list" class="brand-list"></div></div>
+        <div id="brand-list" class="brand-list" role="group" aria-label="品牌列表"></div>
+      </div>
       <button class="side-nav" id="bookmarks-nav"><span class="nav-icon">☆</span> 网址收藏 <span class="nav-arrow">›</span></button>
       <button class="side-nav" id="files-nav"><span class="nav-icon">▤</span> 文件存储 <span class="nav-arrow">›</span></button>
-      <div class="side-heading"><span>设备类型</span><span id="type-count" class="side-count">0</span></div>
-      <div id="type-list" class="brand-list"></div>
-      <div class="side-heading"><span>品牌目录</span><span id="brand-count" class="side-count">0</span></div>
-      <div id="brand-list" class="brand-list"></div>
       <div class="sidebar-bottom"><div class="sidebar-tip"><div class="tip-icon">✦</div><strong>知识持续生长</strong><p>将验证过的配置整理成条目，让经验可以被重复使用。</p></div><button id="change-password-btn" class="account-action"><span>⌑</span> 修改密码</button><button id="logout-btn" class="logout-btn"><span>↪</span> 退出登录</button></div>
     </aside>
 

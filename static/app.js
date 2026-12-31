@@ -55,6 +55,7 @@ function fillSelect(el, values, allLabel, selected) {
 
 function renderNavigation(types, brands) {
   $('type-count').textContent = types.length;
+  $('type-group').classList.toggle('hidden', types.length === 0);
   $('type-list').replaceChildren(...types.map((type) => {
     const button = document.createElement('button'); button.className = `brand-item${state.deviceType === type ? ' active' : ''}`;
     const glyph = document.createElement('span'); glyph.className = 'brand-glyph'; glyph.textContent = type.slice(0, 1);
@@ -64,7 +65,6 @@ function renderNavigation(types, brands) {
     button.onclick = () => { state.deviceType = type; state.brand = ''; state.model = ''; showPage('config'); render(); };
     return button;
   }));
-  $('brand-count').textContent = brands.length;
   $('brand-list').replaceChildren(...brands.map((brand) => {
     const button = document.createElement('button'); button.className = `brand-item${state.brand === brand ? ' active' : ''}`;
     const glyph = document.createElement('span'); glyph.className = 'brand-glyph'; glyph.textContent = brand.slice(0, 1).toUpperCase();
@@ -74,7 +74,8 @@ function renderNavigation(types, brands) {
     button.onclick = () => { state.brand = brand; state.model = ''; showPage('config'); render(); };
     return button;
   }));
-  $('home-nav').classList.toggle('active', state.page === 'config' && !state.deviceType && !state.brand);
+  $('brand-list').classList.toggle('hidden', brands.length === 0);
+  $('home-nav').classList.toggle('active', state.page === 'config');
 }
 
 function makeCard(entry) {
@@ -256,9 +257,11 @@ async function deleteEntry() {
 
 function showPage(page) {
   state.page = ['config', 'bookmarks', 'files'].includes(page) ? page : 'config';
+  $('config-subnav').classList.toggle('hidden', state.page !== 'config');
+  $('home-nav').setAttribute('aria-expanded', String(state.page === 'config'));
   for (const name of ['config', 'bookmarks', 'files']) {
     $(`${name}-page`).classList.toggle('hidden', name !== state.page);
-    $(`${name === 'config' ? 'home' : name}-nav`).classList.toggle('active', name === state.page && (name !== 'config' || (!state.deviceType && !state.brand)));
+    $(`${name === 'config' ? 'home' : name}-nav`).classList.toggle('active', name === state.page);
   }
   $('breadcrumb-current').textContent = state.page === 'config' ? (state.brand || state.deviceType || '配置总览') : (state.page === 'bookmarks' ? '网址收藏' : '文件存储');
   $('sidebar').classList.remove('open');
