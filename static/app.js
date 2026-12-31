@@ -272,6 +272,25 @@ function element(tag, className, value) {
   if (value !== undefined) node.textContent = value; return node;
 }
 
+const actionIconPaths = {
+  copy: ['<rect x="8" y="8" width="13" height="13" rx="2"/>', '<path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/>'],
+  edit: ['<path d="M12 20h9"/>', '<path d="m16 4 4 4-11 11-5 1 1-5L16 4z"/>'],
+  delete: ['<path d="M3 6h18M8 6V4h8v2m3 0-1 14H6L5 6M10 10v7m4-7v7"/>'],
+  download: ['<path d="M12 3v12m-4-4 4 4 4-4M4 17v4h16v-4"/>'],
+  category: ['<path d="M3 3h9l9 9-9 9-9-9V3zM8 8h.01"/>'],
+};
+
+function iconAction(tag, label, icon, extraClass = '') {
+  const action = element(tag, `action-icon ${extraClass}`.trim());
+  if (tag === 'button') action.type = 'button';
+  action.setAttribute('aria-label', label); action.title = label;
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24'); svg.setAttribute('aria-hidden', 'true');
+  svg.innerHTML = actionIconPaths[icon].join('');
+  action.append(svg);
+  return action;
+}
+
 function renderBookmarks() {
   const categories = unique(state.bookmarks.map((b) => b.category).filter(Boolean));
   fillSelect($('bookmark-category'), categories, '全部分类', state.bookmarkCategory);
@@ -295,10 +314,10 @@ function renderBookmarks() {
     const footer = element('div', 'bookmark-footer');
     const open = element('a', 'bookmark-open', '打开网址 ↗'); open.href = b.url; open.target = '_blank'; open.rel = 'noopener noreferrer';
     const actions = element('div', 'row-actions');
-    const copy = element('button', 'text-button', '复制网址'); copy.type = 'button';
+    const copy = iconAction('button', '复制网址', 'copy');
     copy.onclick = async () => { try { await copyText(b.url); showToast('网址已复制'); } catch (error) { showToast(error.message); } };
-    const edit = element('button', 'text-button', '编辑'); edit.type = 'button'; edit.onclick = () => openBookmarkEditor(b.id);
-    const remove = element('button', 'text-button danger', '删除'); remove.type = 'button'; remove.onclick = () => deleteBookmark(b.id);
+    const edit = iconAction('button', '编辑网址', 'edit'); edit.onclick = () => openBookmarkEditor(b.id);
+    const remove = iconAction('button', '删除网址', 'delete', 'danger'); remove.onclick = () => deleteBookmark(b.id);
     actions.append(copy, edit, remove); footer.append(open, actions); card.append(head, title, url, description, footer);
     return card;
   }));
@@ -377,7 +396,7 @@ async function copyStoredFile(file, button) {
     showToast('当前浏览器无法复制图片，请下载文件'); return;
   }
   if (isText && file.size > 10 * 1024 * 1024) { showToast('文件超过 10 MB，请下载后复制'); return; }
-  button.disabled = true; button.textContent = '复制中…';
+  button.disabled = true; button.setAttribute('aria-busy', 'true'); button.title = '复制中…';
   try {
     if (isText) {
       const blob = await fetchStoredFile(file);
@@ -388,7 +407,7 @@ async function copyStoredFile(file, button) {
       showToast('图片已复制');
     }
   } catch (error) { showToast(error.message || '复制失败，请下载文件'); }
-  finally { button.disabled = false; button.textContent = '复制内容'; }
+  finally { button.disabled = false; button.removeAttribute('aria-busy'); button.title = '复制文件内容'; }
 }
 
 function renderFiles() {
@@ -412,10 +431,10 @@ function renderFiles() {
     const icon = element('div', `file-icon ${kind}`, icons[kind]);
     const body = element('div', 'file-info'); body.append(element('strong', '', f.filename), element('small', '', `${f.category || '未分类'} · ${names[kind]} · ${formatSize(f.size)} · ${date(f.uploaded_at)}`));
     const actions = element('div', 'row-actions');
-    const download = element('a', 'file-download', '下载'); download.href = `/api/files/${encodeURIComponent(f.id)}/download`; download.setAttribute('download', f.filename);
-    const copy = element('button', 'text-button', '复制内容'); copy.type = 'button'; copy.onclick = () => copyStoredFile(f, copy);
-    const category = element('button', 'text-button', '分类'); category.type = 'button'; category.onclick = () => openFileCategoryEditor(f.id);
-    const remove = element('button', 'text-button danger', '删除'); remove.type = 'button'; remove.onclick = () => deleteStoredFile(f.id);
+    const download = iconAction('a', '下载文件', 'download', 'action-download'); download.href = `/api/files/${encodeURIComponent(f.id)}/download`; download.setAttribute('download', f.filename);
+    const copy = iconAction('button', '复制文件内容', 'copy'); copy.onclick = () => copyStoredFile(f, copy);
+    const category = iconAction('button', '修改文件分类', 'category'); category.onclick = () => openFileCategoryEditor(f.id);
+    const remove = iconAction('button', '删除文件', 'delete', 'danger'); remove.onclick = () => deleteStoredFile(f.id);
     actions.append(download, copy, category, remove); row.append(icon, body, actions); return row;
   }));
 }
