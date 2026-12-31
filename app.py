@@ -9,6 +9,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from flask import Flask, abort, jsonify, request, send_file, send_from_directory, session
+from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 from werkzeug.security import check_password_hash, generate_password_hash
 
 BASE = Path(__file__).resolve().parent
@@ -18,6 +19,7 @@ DB = DATA / "knowledge.db"
 FILES = DATA / "files"
 FILES.mkdir(parents=True, exist_ok=True)
 MAX_FILE_SIZE = 200 * 1024 * 1024
+COPY_TOKEN_AGE = 120
 
 app = Flask(__name__, static_folder=None)
 app.config.update(
@@ -437,6 +439,40 @@ def download_file(file_id):
     response = send_file(path, as_attachment=True, download_name=row["filename"], mimetype="application/octet-stream")
     response.headers["X-Content-Type-Options"] = "nosniff"
     return response
+
+
+def file_copy_signer():
+    return URLSafeTimedSerializer(app.secret_key, salt="file-copy-v1")
+
+
+@app.post("/api/files/<file_id>/copy-token")
+@require_auth
+@require_csrf
+def create_file_copy_token(file_id):
+    with connect() as db:
+        row = db.execute("SELECT filename FROM files WHERE id = ?", (file_id,)).fetchone()
+    if row is None:
+        return jsonify(error="文件不存在"), 404
+    return jsonify(token=file_copy_signer().dumps(file_id), filename=row["filename"])
+
+
+@app.get("/api/file-copy/download")
+def download_file_with_copy_token():
+    token = request.headers.get("X-File-Copy-Token", "")
+    try:
+        file_id = file_copy_signer().loads(token, max_age=COPY_TOKEN_AGE)
+    except SignatureExpired:
+        return jsonify(error="复制请求已过期，请在页面重新点击复制"), 410
+    except BadSignature:
+        return jsonify(error="复制请求无效"), 403
+    with connect() as db:
+        row = db.execute("SELECT filename, stored_name FROM files WHERE id = ?", (file_id,)).fetchone()
+    if row is None:
+        return jsonify(error="文件不存在"), 404
+    path = FILES / row["stored_name"]
+    if not path.is_file():
+        return jsonify(error="文件内容不存在"), 404
+    return send_file(path, as_attachment=True, download_name=row["filename"], mimetype="application/octet-stream")
 
 
 @app.delete("/api/files/<file_id>")

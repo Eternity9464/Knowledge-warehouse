@@ -380,22 +380,12 @@ async function fetchStoredFile(file) {
   return response.blob();
 }
 
-async function pngBlob(blob) {
-  if (blob.type === 'image/png') return blob;
-  const bitmap = await createImageBitmap(blob);
-  const canvas = document.createElement('canvas'); canvas.width = bitmap.width; canvas.height = bitmap.height;
-  canvas.getContext('2d').drawImage(bitmap, 0, 0); bitmap.close();
-  return new Promise((resolve, reject) => canvas.toBlob((png) => png ? resolve(png) : reject(new Error('图片转换失败')), 'image/png'));
+function copiesAsText(file) {
+  return file.size <= 10 * 1024 * 1024 && (fileKind(file) === 'config' || /^(text\/|application\/(json|xml|javascript|x-yaml))/.test(file.mime || '') || /\.(svg|toml|env|properties)$/i.test(file.filename));
 }
 
 async function copyStoredFile(file, button) {
-  const isText = fileKind(file) === 'config' || /^(text\/|application\/(json|xml|javascript|x-yaml))/.test(file.mime || '') || /\.(svg|toml|env|properties)$/i.test(file.filename);
-  const isImage = fileKind(file) === 'image' && !/\.svg$/i.test(file.filename);
-  if (!isText && !isImage) { showToast('此类型无法直接复制内容，请下载文件'); return; }
-  if (isImage && (!window.isSecureContext || !navigator.clipboard?.write || !window.ClipboardItem)) {
-    showToast('当前浏览器无法复制图片，请下载文件'); return;
-  }
-  if (isText && file.size > 10 * 1024 * 1024) { showToast('文件超过 10 MB，请下载后复制'); return; }
+  const isText = copiesAsText(file);
   button.disabled = true; button.setAttribute('aria-busy', 'true'); button.title = '复制中…';
   try {
     if (isText) {
@@ -403,11 +393,13 @@ async function copyStoredFile(file, button) {
       await copyText(await blob.text());
       showToast('文件内容已复制');
     } else {
-      await navigator.clipboard.write([new ClipboardItem({ 'image/png': fetchStoredFile(file).then(pngBlob) })]);
-      showToast('图片已复制');
+      const result = await api(`/api/files/${encodeURIComponent(file.id)}/copy-token`, { method: 'POST' });
+      const link = `knowledgewarehouse-copy://copy/${result.token}?name=${encodeURIComponent(result.filename)}`;
+      window.location.href = link;
+      showToast('正在复制文件；首次使用请允许打开复制助手');
     }
   } catch (error) { showToast(error.message || '复制失败，请下载文件'); }
-  finally { button.disabled = false; button.removeAttribute('aria-busy'); button.title = '复制文件内容'; }
+  finally { button.disabled = false; button.removeAttribute('aria-busy'); button.title = isText ? '复制文件内容' : '复制文件附件'; }
 }
 
 function renderFiles() {
@@ -432,7 +424,7 @@ function renderFiles() {
     const body = element('div', 'file-info'); body.append(element('strong', '', f.filename), element('small', '', `${f.category || '未分类'} · ${names[kind]} · ${formatSize(f.size)} · ${date(f.uploaded_at)}`));
     const actions = element('div', 'row-actions');
     const download = iconAction('a', '下载文件', 'download', 'action-download'); download.href = `/api/files/${encodeURIComponent(f.id)}/download`; download.setAttribute('download', f.filename);
-    const copy = iconAction('button', '复制文件内容', 'copy'); copy.onclick = () => copyStoredFile(f, copy);
+    const copy = iconAction('button', copiesAsText(f) ? '复制文件内容' : '复制文件附件', 'copy'); copy.onclick = () => copyStoredFile(f, copy);
     const category = iconAction('button', '修改文件分类', 'category'); category.onclick = () => openFileCategoryEditor(f.id);
     const remove = iconAction('button', '删除文件', 'delete', 'danger'); remove.onclick = () => deleteStoredFile(f.id);
     actions.append(download, copy, category, remove); row.append(icon, body, actions); return row;
