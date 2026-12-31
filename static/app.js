@@ -10,6 +10,18 @@ function showToast(message) {
   clearTimeout(showToast.timer); showToast.timer = setTimeout(() => toast.classList.remove('show'), 3000);
 }
 
+async function copyText(value) {
+  if (navigator.clipboard?.writeText) {
+    try { await navigator.clipboard.writeText(value); return; } catch (_) {}
+  }
+  const field = document.createElement('textarea');
+  field.value = value; field.style.position = 'fixed'; field.style.opacity = '0';
+  document.body.append(field); field.select();
+  let copied = false;
+  try { copied = document.execCommand('copy'); } finally { field.remove(); }
+  if (!copied) throw new Error('浏览器未允许复制，请手动选择内容');
+}
+
 async function api(path, options = {}) {
   const isForm = options.body instanceof FormData;
   const response = await fetch(path, {
@@ -270,9 +282,11 @@ function renderBookmarks() {
     const footer = element('div', 'bookmark-footer');
     const open = element('a', 'bookmark-open', '打开网址 ↗'); open.href = b.url; open.target = '_blank'; open.rel = 'noopener noreferrer';
     const actions = element('div', 'row-actions');
+    const copy = element('button', 'text-button', '复制网址'); copy.type = 'button';
+    copy.onclick = async () => { try { await copyText(b.url); showToast('网址已复制'); } catch (error) { showToast(error.message); } };
     const edit = element('button', 'text-button', '编辑'); edit.type = 'button'; edit.onclick = () => openBookmarkEditor(b.id);
     const remove = element('button', 'text-button danger', '删除'); remove.type = 'button'; remove.onclick = () => deleteBookmark(b.id);
-    actions.append(edit, remove); footer.append(open, actions); card.append(head, title, url, description, footer);
+    actions.append(copy, edit, remove); footer.append(open, actions); card.append(head, title, url, description, footer);
     return card;
   }));
 }
@@ -328,6 +342,42 @@ function formatSize(bytes) {
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
 
+async function fetchStoredFile(file) {
+  const response = await fetch(`/api/files/${encodeURIComponent(file.id)}/download`, { credentials: 'same-origin' });
+  if (!response.ok) throw new Error(response.status === 401 ? '请重新登录后再复制' : '读取文件失败，请稍后重试');
+  return response.blob();
+}
+
+async function pngBlob(blob) {
+  if (blob.type === 'image/png') return blob;
+  const bitmap = await createImageBitmap(blob);
+  const canvas = document.createElement('canvas'); canvas.width = bitmap.width; canvas.height = bitmap.height;
+  canvas.getContext('2d').drawImage(bitmap, 0, 0); bitmap.close();
+  return new Promise((resolve, reject) => canvas.toBlob((png) => png ? resolve(png) : reject(new Error('图片转换失败')), 'image/png'));
+}
+
+async function copyStoredFile(file, button) {
+  const isText = fileKind(file) === 'config' || /^(text\/|application\/(json|xml|javascript|x-yaml))/.test(file.mime || '') || /\.(svg|toml|env|properties)$/i.test(file.filename);
+  const isImage = fileKind(file) === 'image' && !/\.svg$/i.test(file.filename);
+  if (!isText && !isImage) { showToast('此类型无法直接复制内容，请下载文件'); return; }
+  if (isImage && (!window.isSecureContext || !navigator.clipboard?.write || !window.ClipboardItem)) {
+    showToast('当前浏览器无法复制图片，请下载文件'); return;
+  }
+  if (isText && file.size > 10 * 1024 * 1024) { showToast('文件超过 10 MB，请下载后复制'); return; }
+  button.disabled = true; button.textContent = '复制中…';
+  try {
+    if (isText) {
+      const blob = await fetchStoredFile(file);
+      await copyText(await blob.text());
+      showToast('文件内容已复制');
+    } else {
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': fetchStoredFile(file).then(pngBlob) })]);
+      showToast('图片已复制');
+    }
+  } catch (error) { showToast(error.message || '复制失败，请下载文件'); }
+  finally { button.disabled = false; button.textContent = '复制内容'; }
+}
+
 function renderFiles() {
   const term = state.fileSearch.trim().toLocaleLowerCase();
   const rows = state.files.filter((f) => (!state.fileType || fileKind(f) === state.fileType) && (!term || f.filename.toLocaleLowerCase().includes(term)));
@@ -345,8 +395,9 @@ function renderFiles() {
     const body = element('div', 'file-info'); body.append(element('strong', '', f.filename), element('small', '', `${names[kind]} · ${formatSize(f.size)} · ${date(f.uploaded_at)}`));
     const actions = element('div', 'row-actions');
     const download = element('a', 'file-download', '下载'); download.href = `/api/files/${encodeURIComponent(f.id)}/download`; download.setAttribute('download', f.filename);
+    const copy = element('button', 'text-button', '复制内容'); copy.type = 'button'; copy.onclick = () => copyStoredFile(f, copy);
     const remove = element('button', 'text-button danger', '删除'); remove.type = 'button'; remove.onclick = () => deleteStoredFile(f.id);
-    actions.append(download, remove); row.append(icon, body, actions); return row;
+    actions.append(download, copy, remove); row.append(icon, body, actions); return row;
   }));
 }
 
@@ -401,17 +452,8 @@ document.addEventListener('DOMContentLoaded', async () => {
   $('edit-btn').onclick = () => { $('detail-dialog').close(); openEditor(state.selected); };
   $('delete-btn').onclick = deleteEntry;
   $('copy-btn').onclick = async () => {
-    const content = $('detail-content').textContent;
-    try {
-      if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(content);
-      else {
-        const field = document.createElement('textarea'); field.value = content; field.style.position = 'fixed'; field.style.opacity = '0';
-        document.body.append(field); field.select();
-        const copied = document.execCommand('copy'); field.remove();
-        if (!copied) throw new Error('copy failed');
-      }
-      showToast('配置已复制');
-    } catch (_) { showToast('复制失败，请手动选择文本'); }
+    try { await copyText($('detail-content').textContent); showToast('配置已复制'); }
+    catch (error) { showToast(error.message); }
   };
   $('editor-form').onsubmit = saveEntry;
   $('field-device-type').oninput = () => { $('field-brand').value = ''; $('field-model').value = ''; closePickers(); updateEditorSuggestions(); };
