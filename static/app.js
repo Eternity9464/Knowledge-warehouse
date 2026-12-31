@@ -1,5 +1,5 @@
 const $ = (id) => document.getElementById(id);
-const state = { entries: [], bookmarks: [], files: [], page: 'config', deviceType: '', brand: '', model: '', search: '', bookmarkSearch: '', bookmarkCategory: '', fileSearch: '', fileType: '', selected: null, editing: null, editingBookmark: null, csrf: null };
+const state = { entries: [], bookmarks: [], files: [], page: 'config', deviceType: '', brand: '', model: '', search: '', bookmarkSearch: '', bookmarkCategory: '', fileSearch: '', fileType: '', fileCategory: '', selected: null, editing: null, editingBookmark: null, editingFile: null, csrf: null };
 const text = (value) => String(value ?? '');
 const unique = (items) => [...new Set(items)].sort((a, b) => a.localeCompare(b, 'zh-CN', { numeric: true }));
 const date = (value) => value ? new Date(value).toLocaleDateString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit' }) : '';
@@ -131,19 +131,27 @@ function render() {
   updateEditorSuggestions();
 }
 
-const pickerChoices = { brand: [], model: [] };
+const pickerConfig = {
+  brand: { input: 'field-brand', toggle: 'brand-toggle', menu: 'brand-options', label: '品牌' },
+  model: { input: 'field-model', toggle: 'model-toggle', menu: 'model-options', label: '型号' },
+  bookmarkCategory: { input: 'bookmark-category-field', toggle: 'bookmark-category-toggle', menu: 'bookmark-category-options', label: '网址分类' },
+  fileUploadCategory: { input: 'file-upload-category', toggle: 'file-upload-category-toggle', menu: 'file-upload-category-options', label: '文件分类' },
+  fileCategory: { input: 'file-category-field', toggle: 'file-category-toggle', menu: 'file-category-options', label: '文件分类' },
+};
+const pickerChoices = Object.fromEntries(Object.keys(pickerConfig).map((name) => [name, []]));
 
 function closePickers() {
-  for (const name of ['brand', 'model']) {
-    $(`${name}-options`).classList.add('hidden');
-    $(`field-${name}`).setAttribute('aria-expanded', 'false');
-    $(`${name}-toggle`).setAttribute('aria-expanded', 'false');
+  for (const picker of Object.values(pickerConfig)) {
+    $(picker.menu).classList.add('hidden');
+    $(picker.input).setAttribute('aria-expanded', 'false');
+    $(picker.toggle).setAttribute('aria-expanded', 'false');
   }
 }
 
 function renderPicker(name, showAll = false) {
-  const input = $(`field-${name}`);
-  const menu = $(`${name}-options`);
+  const picker = pickerConfig[name];
+  const input = $(picker.input);
+  const menu = $(picker.menu);
   const query = showAll ? '' : input.value.trim().toLocaleLowerCase();
   const matches = pickerChoices[name].filter((value) => value.toLocaleLowerCase().includes(query));
   menu.replaceChildren(...matches.map((value) => {
@@ -155,16 +163,22 @@ function renderPicker(name, showAll = false) {
   }));
   if (!matches.length) {
     const empty = document.createElement('span'); empty.className = 'suggest-empty';
-    empty.textContent = query ? '没有匹配项，可直接输入新名称' : `暂无已添加的${name === 'brand' ? '品牌' : '型号'}`;
+    empty.textContent = query ? '没有匹配项，可直接输入新名称' : `暂无已添加的${picker.label}`;
     menu.append(empty);
   }
 }
 
 function openPicker(name, showAll = false) {
+  const picker = pickerConfig[name];
   closePickers(); renderPicker(name, showAll);
-  $(`${name}-options`).classList.remove('hidden');
-  $(`field-${name}`).setAttribute('aria-expanded', 'true');
-  $(`${name}-toggle`).setAttribute('aria-expanded', 'true');
+  $(picker.menu).classList.remove('hidden');
+  $(picker.input).setAttribute('aria-expanded', 'true');
+  $(picker.toggle).setAttribute('aria-expanded', 'true');
+}
+
+function updatePickerChoices(name, values) {
+  pickerChoices[name] = unique(values.filter(Boolean));
+  if (!$(pickerConfig[name].menu).classList.contains('hidden')) renderPicker(name);
 }
 
 function updateEditorSuggestions() {
@@ -173,9 +187,8 @@ function updateEditorSuggestions() {
   const choices = unique(['交换机', '路由器', '防火墙', '无线AP', '负载均衡', ...state.entries.map((e) => e.device_type)]);
   $('device-type-options').replaceChildren(...choices.map((v) => option(v)));
   const typed = state.entries.filter((e) => !type || e.device_type === type);
-  pickerChoices.brand = unique(typed.map((e) => e.brand));
-  pickerChoices.model = unique(typed.filter((e) => !brand || e.brand === brand).map((e) => e.model));
-  for (const name of ['brand', 'model']) if (!$(`${name}-options`).classList.contains('hidden')) renderPicker(name);
+  updatePickerChoices('brand', typed.map((e) => e.brand));
+  updatePickerChoices('model', typed.filter((e) => !brand || e.brand === brand).map((e) => e.model));
 }
 
 async function loadEntries() {
@@ -262,7 +275,7 @@ function element(tag, className, value) {
 function renderBookmarks() {
   const categories = unique(state.bookmarks.map((b) => b.category).filter(Boolean));
   fillSelect($('bookmark-category'), categories, '全部分类', state.bookmarkCategory);
-  $('bookmark-category-options').replaceChildren(...categories.map((v) => option(v)));
+  updatePickerChoices('bookmarkCategory', categories);
   const term = state.bookmarkSearch.trim().toLocaleLowerCase();
   const rows = state.bookmarks.filter((b) => (!state.bookmarkCategory || b.category === state.bookmarkCategory) && (!term || [b.title, b.url, b.category, b.description].some((v) => text(v).toLocaleLowerCase().includes(term))));
   $('bookmark-summary').textContent = `${rows.length} 个网址 · ${categories.length} 个分类`;
@@ -305,7 +318,7 @@ function openBookmarkEditor(id = null) {
   $('bookmark-dialog-title').textContent = row ? '编辑网址' : '添加网址';
   $('bookmark-save-btn').textContent = row ? '保存更改' : '保存网址';
   for (const field of ['title', 'url', 'category', 'description']) $('bookmark-form').elements[field].value = row?.[field] || '';
-  $('bookmark-dialog').showModal(); $('bookmark-title').focus();
+  closePickers(); $('bookmark-dialog').showModal(); $('bookmark-title').focus();
 }
 
 async function saveBookmark(event) {
@@ -380,7 +393,12 @@ async function copyStoredFile(file, button) {
 
 function renderFiles() {
   const term = state.fileSearch.trim().toLocaleLowerCase();
-  const rows = state.files.filter((f) => (!state.fileType || fileKind(f) === state.fileType) && (!term || f.filename.toLocaleLowerCase().includes(term)));
+  const categories = unique(state.files.map((f) => f.category).filter(Boolean));
+  if (state.fileCategory && !categories.includes(state.fileCategory)) state.fileCategory = '';
+  fillSelect($('file-category-filter'), categories, '全部分类', state.fileCategory);
+  updatePickerChoices('fileUploadCategory', categories);
+  updatePickerChoices('fileCategory', categories);
+  const rows = state.files.filter((f) => (!state.fileType || fileKind(f) === state.fileType) && (!state.fileCategory || f.category === state.fileCategory) && (!term || [f.filename, f.category].some((v) => text(v).toLocaleLowerCase().includes(term))));
   const size = state.files.reduce((sum, file) => sum + file.size, 0);
   $('file-summary').textContent = `${rows.length} 个文件 · 已使用 ${formatSize(size)}`;
   $('files-empty').classList.toggle('hidden', rows.length > 0);
@@ -392,12 +410,13 @@ function renderFiles() {
   $('files-list').replaceChildren(...rows.map((f) => {
     const kind = fileKind(f); const row = element('div', 'file-row');
     const icon = element('div', `file-icon ${kind}`, icons[kind]);
-    const body = element('div', 'file-info'); body.append(element('strong', '', f.filename), element('small', '', `${names[kind]} · ${formatSize(f.size)} · ${date(f.uploaded_at)}`));
+    const body = element('div', 'file-info'); body.append(element('strong', '', f.filename), element('small', '', `${f.category || '未分类'} · ${names[kind]} · ${formatSize(f.size)} · ${date(f.uploaded_at)}`));
     const actions = element('div', 'row-actions');
     const download = element('a', 'file-download', '下载'); download.href = `/api/files/${encodeURIComponent(f.id)}/download`; download.setAttribute('download', f.filename);
     const copy = element('button', 'text-button', '复制内容'); copy.type = 'button'; copy.onclick = () => copyStoredFile(f, copy);
+    const category = element('button', 'text-button', '分类'); category.type = 'button'; category.onclick = () => openFileCategoryEditor(f.id);
     const remove = element('button', 'text-button danger', '删除'); remove.type = 'button'; remove.onclick = () => deleteStoredFile(f.id);
-    actions.append(download, copy, remove); row.append(icon, body, actions); return row;
+    actions.append(download, copy, category, remove); row.append(icon, body, actions); return row;
   }));
 }
 
@@ -416,13 +435,34 @@ async function uploadFiles(files) {
   for (const file of files) {
     if (file.size > 200 * 1024 * 1024) { failures.push(`${file.name}：超过 200 MB`); continue; }
     progress.textContent = `正在上传 ${completed + 1} / ${files.length}：${file.name}`;
-    const body = new FormData(); body.append('file', file);
+    const body = new FormData(); body.append('file', file); body.append('category', $('file-upload-category').value.trim());
     try { const data = await api('/api/files', { method: 'POST', body }); state.files.unshift(data.file); completed += 1; renderFiles(); }
     catch (error) { failures.push(`${file.name}：${error.message}`); }
   }
   progress.textContent = failures.length ? `已上传 ${completed} 个文件，${failures.length} 个失败：${failures.slice(0, 2).join('；')}` : `已上传 ${completed} 个文件`;
   $('upload-btn').disabled = false; $('file-input').value = '';
   if (!failures.length) setTimeout(() => progress.classList.add('hidden'), 4000);
+}
+
+function openFileCategoryEditor(id) {
+  const file = state.files.find((item) => item.id === id); if (!file) return;
+  state.editingFile = id;
+  $('file-category-error').textContent = '';
+  $('file-category-name').textContent = file.filename;
+  $('file-category-field').value = file.category || '';
+  closePickers(); $('file-category-dialog').showModal(); $('file-category-field').focus();
+}
+
+async function saveFileCategory(event) {
+  event.preventDefault();
+  const button = $('file-category-save'); button.disabled = true; $('file-category-error').textContent = '';
+  try {
+    const result = await api(`/api/files/${encodeURIComponent(state.editingFile)}`, { method: 'PUT', body: JSON.stringify({ category: $('file-category-field').value.trim() }) });
+    const index = state.files.findIndex((file) => file.id === result.file.id);
+    if (index >= 0) state.files[index] = result.file;
+    $('file-category-dialog').close(); renderFiles(); showToast('文件分类已更新');
+  } catch (error) { $('file-category-error').textContent = error.message; }
+  finally { button.disabled = false; }
 }
 
 async function deleteStoredFile(id) {
@@ -459,16 +499,17 @@ document.addEventListener('DOMContentLoaded', async () => {
   $('field-device-type').oninput = () => { $('field-brand').value = ''; $('field-model').value = ''; closePickers(); updateEditorSuggestions(); };
   $('field-brand').oninput = () => { $('field-model').value = ''; updateEditorSuggestions(); openPicker('brand'); };
   $('field-model').oninput = () => openPicker('model');
-  for (const name of ['brand', 'model']) {
-    $(`${name}-toggle`).onclick = () => $(`${name}-options`).classList.contains('hidden') ? openPicker(name, true) : closePickers();
-    $(`field-${name}`).onkeydown = (event) => {
-      if (event.key === 'ArrowDown') { event.preventDefault(); openPicker(name, true); $(`${name}-options`).querySelector('button')?.focus(); }
+  for (const [name, picker] of Object.entries(pickerConfig)) {
+    if (!['brand', 'model'].includes(name)) $(picker.input).oninput = () => openPicker(name);
+    $(picker.toggle).onclick = () => $(picker.menu).classList.contains('hidden') ? openPicker(name, true) : closePickers();
+    $(picker.input).onkeydown = (event) => {
+      if (event.key === 'ArrowDown') { event.preventDefault(); openPicker(name, true); $(picker.menu).querySelector('button')?.focus(); }
       if (event.key === 'Escape') closePickers();
     };
-    $(`${name}-options`).onkeydown = (event) => {
-      if (event.key === 'Escape') { closePickers(); $(`field-${name}`).focus(); }
+    $(picker.menu).onkeydown = (event) => {
+      if (event.key === 'Escape') { closePickers(); $(picker.input).focus(); }
       if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-        event.preventDefault(); const options = [...$(`${name}-options`).querySelectorAll('button')];
+        event.preventDefault(); const options = [...$(picker.menu).querySelectorAll('button')];
         const next = options.indexOf(document.activeElement) + (event.key === 'ArrowDown' ? 1 : -1);
         options[(next + options.length) % options.length]?.focus();
       }
@@ -480,10 +521,12 @@ document.addEventListener('DOMContentLoaded', async () => {
   $('bookmark-form').onsubmit = saveBookmark;
   $('bookmark-search').oninput = (event) => { state.bookmarkSearch = event.target.value; renderBookmarks(); };
   $('bookmark-category').onchange = (event) => { state.bookmarkCategory = event.target.value; renderBookmarks(); };
+  $('file-category-form').onsubmit = saveFileCategory;
   $('upload-btn').onclick = () => $('file-input').click();
   $('files-empty-upload').onclick = () => $('file-input').click();
   $('file-input').onchange = (event) => uploadFiles([...event.target.files]);
   $('file-search').oninput = (event) => { state.fileSearch = event.target.value; renderFiles(); };
+  $('file-category-filter').onchange = (event) => { state.fileCategory = event.target.value; renderFiles(); };
   $('file-type').onchange = (event) => { state.fileType = event.target.value; renderFiles(); };
   $('drop-zone').onclick = () => $('file-input').click();
   $('drop-zone').onkeydown = (event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); $('file-input').click(); } };

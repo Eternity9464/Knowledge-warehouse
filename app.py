@@ -75,8 +75,15 @@ with connect() as db:
         stored_name TEXT NOT NULL UNIQUE,
         size INTEGER NOT NULL,
         mime TEXT NOT NULL,
+        category TEXT NOT NULL DEFAULT '',
         uploaded_at TEXT NOT NULL
     )""")
+    if "category" not in {row["name"] for row in db.execute("PRAGMA table_info(files)")}:
+        try:
+            db.execute("ALTER TABLE files ADD COLUMN category TEXT NOT NULL DEFAULT ''")
+        except sqlite3.OperationalError as error:
+            if "duplicate column name" not in str(error):
+                raise
 
 
 @app.after_request
@@ -299,8 +306,14 @@ def delete_bookmark(bookmark_id):
 @require_auth
 def list_files():
     with connect() as db:
-        rows = db.execute("SELECT id, filename, size, mime, uploaded_at FROM files ORDER BY uploaded_at DESC, filename COLLATE NOCASE").fetchall()
+        rows = db.execute("SELECT id, filename, size, mime, category, uploaded_at FROM files ORDER BY uploaded_at DESC, filename COLLATE NOCASE").fetchall()
     return jsonify(files=[dict(row) for row in rows])
+
+
+def validate_file_category(value):
+    if not isinstance(value, str) or len(value) > 80 or re.search(r"[\x00-\x1f]", value):
+        abort(400, "分类格式无效或超过 80 个字符")
+    return value.strip()
 
 
 @app.post("/api/files")
@@ -310,6 +323,7 @@ def upload_file():
     incoming = request.files.get("file")
     if incoming is None or not incoming.filename:
         return jsonify(error="请选择文件"), 400
+    category = validate_file_category(request.form.get("category", ""))
     filename = incoming.filename.replace("\\", "/").rsplit("/", 1)[-1].strip()
     if not filename or len(filename) > 255 or re.search(r"[\x00-\x1f]", filename):
         return jsonify(error="文件名无效或过长"), 400
@@ -329,11 +343,27 @@ def upload_file():
         mime = (incoming.mimetype or "application/octet-stream")[:120]
         uploaded_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
         with connect() as db:
-            db.execute("INSERT INTO files (id, filename, stored_name, size, mime, uploaded_at) VALUES (?, ?, ?, ?, ?, ?)", (file_id, filename, stored_name, size, mime, uploaded_at))
-        return jsonify(file={"id": file_id, "filename": filename, "size": size, "mime": mime, "uploaded_at": uploaded_at}), 201
+            db.execute("INSERT INTO files (id, filename, stored_name, size, mime, category, uploaded_at) VALUES (?, ?, ?, ?, ?, ?, ?)", (file_id, filename, stored_name, size, mime, category, uploaded_at))
+        return jsonify(file={"id": file_id, "filename": filename, "size": size, "mime": mime, "category": category, "uploaded_at": uploaded_at}), 201
     except Exception:
         destination.unlink(missing_ok=True)
         raise
+
+
+@app.put("/api/files/<file_id>")
+@require_auth
+@require_csrf
+def update_file(file_id):
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        abort(400, "请求格式无效")
+    category = validate_file_category(data.get("category", ""))
+    with connect() as db:
+        cursor = db.execute("UPDATE files SET category = ? WHERE id = ?", (category, file_id))
+        if cursor.rowcount == 0:
+            return jsonify(error="文件不存在"), 404
+        row = db.execute("SELECT id, filename, size, mime, category, uploaded_at FROM files WHERE id = ?", (file_id,)).fetchone()
+    return jsonify(file=dict(row))
 
 
 @app.get("/api/files/<file_id>/download")
