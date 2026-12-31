@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#101c2b">
   <title>运维知识工作台</title>
-  <link rel="stylesheet" href="/static/style.css?v=4">
-  <script src="/static/app.js?v=4" defer></script>
+  <link rel="stylesheet" href="/static/style.css?v=5">
+  <script src="/static/app.js?v=5" defer></script>
 </head>
 <body>
   <div id="login-screen" class="login-screen hidden">
@@ -25,7 +25,7 @@
       <div id="type-list" class="brand-list"></div>
       <div class="side-heading"><span>品牌目录</span><span id="brand-count" class="side-count">0</span></div>
       <div id="brand-list" class="brand-list"></div>
-      <div class="sidebar-bottom"><div class="sidebar-tip"><div class="tip-icon">✦</div><strong>知识持续生长</strong><p>将验证过的配置整理成条目，让经验可以被重复使用。</p></div><button id="logout-btn" class="logout-btn"><span>↪</span> 退出登录</button></div>
+      <div class="sidebar-bottom"><div class="sidebar-tip"><div class="tip-icon">✦</div><strong>知识持续生长</strong><p>将验证过的配置整理成条目，让经验可以被重复使用。</p></div><button id="change-password-btn" class="account-action"><span>⌑</span> 修改密码</button><button id="logout-btn" class="logout-btn"><span>↪</span> 退出登录</button></div>
     </aside>
 
     <main class="main-content">
@@ -86,6 +86,7 @@
     <div class="editor-footer"><button type="button" class="secondary close-dialog">取消</button><button id="bookmark-save-btn" type="submit" class="primary">保存网址</button></div>
   </form></dialog>
   <dialog id="file-category-dialog" class="editor-dialog"><form id="file-category-form"><div class="editor-header"><div><p class="eyebrow">FILE CATEGORY</p><h2>文件分类</h2><p id="file-category-name" class="muted"></p></div><button type="button" class="icon-btn close-dialog" aria-label="关闭">×</button></div><div class="editor-body"><div class="field"><label for="file-category-field">分类</label><div class="suggest-picker"><input id="file-category-field" name="category" maxlength="80" placeholder="选择已有分类，或输入新分类" role="combobox" aria-autocomplete="list" aria-controls="file-category-options" aria-expanded="false"><button id="file-category-toggle" class="suggest-toggle" type="button" aria-label="查看已添加的文件分类" aria-controls="file-category-options" aria-expanded="false">▾</button><div id="file-category-options" class="suggest-menu hidden" role="listbox" aria-label="已添加的文件分类"></div></div></div><div id="file-category-error" class="form-error" role="alert"></div></div><div class="editor-footer"><button type="button" class="secondary close-dialog">取消</button><button id="file-category-save" type="submit" class="primary">保存分类</button></div></form></dialog>
+  <dialog id="password-dialog" class="editor-dialog password-dialog"><form id="password-form"><div class="editor-header"><div><p class="eyebrow">ACCOUNT SECURITY</p><h2>修改密码</h2><p class="muted">更新后，其他设备需要重新登录。</p></div><button type="button" class="icon-btn close-dialog" aria-label="关闭">×</button></div><div class="editor-body password-fields"><div class="field"><label for="current-password">当前密码</label><input id="current-password" name="current_password" type="password" autocomplete="current-password" required></div><div class="field"><label for="new-password">新密码</label><input id="new-password" name="new_password" type="password" autocomplete="new-password" minlength="12" maxlength="128" required><small>至少 12 位</small></div><div class="field"><label for="confirm-password">确认新密码</label><input id="confirm-password" name="confirm_password" type="password" autocomplete="new-password" minlength="12" maxlength="128" required></div><div id="password-error" class="form-error" role="alert"></div></div><div class="editor-footer"><button type="button" class="secondary close-dialog">取消</button><button id="password-save" type="submit" class="primary">保存新密码</button></div></form></dialog>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 </body>
 </html>

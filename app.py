@@ -9,7 +9,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from flask import Flask, abort, jsonify, request, send_file, send_from_directory, session
-from werkzeug.security import check_password_hash
+from werkzeug.security import check_password_hash, generate_password_hash
 
 BASE = Path(__file__).resolve().parent
 DATA = Path(os.environ.get("DATA_DIR", "/data"))
@@ -60,6 +60,8 @@ with connect() as db:
     db.execute("CREATE INDEX IF NOT EXISTS idx_entries_type_brand_model ON entries(device_type, brand, model)")
     db.execute("CREATE TABLE IF NOT EXISTS login_attempts (ip TEXT NOT NULL, attempted_at INTEGER NOT NULL)")
     db.execute("CREATE INDEX IF NOT EXISTS idx_login_attempts ON login_attempts(ip, attempted_at)")
+    db.execute("CREATE TABLE IF NOT EXISTS admin_auth (id INTEGER PRIMARY KEY CHECK (id = 1), password_hash TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 0)")
+    db.execute("INSERT OR IGNORE INTO admin_auth (id, password_hash) VALUES (1, ?)", (PASSWORD_HASH,))
     db.execute("""CREATE TABLE IF NOT EXISTS bookmarks (
         id INTEGER PRIMARY KEY,
         title TEXT NOT NULL,
@@ -99,10 +101,19 @@ def headers(response):
 def require_auth(fn):
     @wraps(fn)
     def wrapped(*args, **kwargs):
-        if not session.get("user"):
+        if not session_is_current():
             return jsonify(error="请先登录"), 401
         return fn(*args, **kwargs)
     return wrapped
+
+
+def current_auth():
+    with connect() as db:
+        return db.execute("SELECT password_hash, version FROM admin_auth WHERE id = 1").fetchone()
+
+
+def session_is_current():
+    return session.get("user") == "admin" and session.get("auth_version", 0) == current_auth()["version"]
 
 
 def require_csrf(fn):
@@ -133,7 +144,10 @@ def static_file(name):
 
 @app.get("/api/session")
 def get_session():
-    return jsonify(authenticated=bool(session.get("user")), csrf=session.get("csrf") if session.get("user") else None)
+    authenticated = session_is_current()
+    if not authenticated:
+        session.clear()
+    return jsonify(authenticated=authenticated, csrf=session.get("csrf") if authenticated else None)
 
 
 @app.post("/api/login")
@@ -146,7 +160,8 @@ def login():
         failures = db.execute("SELECT COUNT(*) FROM login_attempts WHERE ip = ?", (ip,)).fetchone()[0]
     if failures >= 5:
         return jsonify(error="登录尝试过多，请 15 分钟后重试"), 429
-    if data.get("username") != "admin" or not check_password_hash(PASSWORD_HASH, str(data.get("password", ""))):
+    auth = current_auth()
+    if data.get("username") != "admin" or not check_password_hash(auth["password_hash"], str(data.get("password", ""))):
         with connect() as db:
             db.execute("INSERT INTO login_attempts (ip, attempted_at) VALUES (?, ?)", (ip, now))
         return jsonify(error="用户名或密码不正确"), 401
@@ -155,8 +170,51 @@ def login():
     session.clear()
     session.permanent = True
     session["user"] = "admin"
+    session["auth_version"] = auth["version"]
     session["csrf"] = secrets.token_urlsafe(32)
     return jsonify(authenticated=True, csrf=session["csrf"])
+
+
+@app.post("/api/password")
+@require_auth
+@require_csrf
+def change_password():
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        abort(400, "请求格式无效")
+    current = data.get("current_password")
+    new = data.get("new_password")
+    confirm = data.get("confirm_password")
+    if not all(isinstance(value, str) for value in (current, new, confirm)):
+        abort(400, "请填写当前密码和新密码")
+    if len(new) < 12 or len(new) > 128:
+        abort(400, "新密码需要 12 到 128 位")
+    if new != confirm:
+        abort(400, "两次输入的新密码不一致")
+    if current == new:
+        abort(400, "新密码不能与当前密码相同")
+    ip = request.remote_addr or "unknown"
+    now = int(datetime.now(timezone.utc).timestamp())
+    with connect() as db:
+        db.execute("DELETE FROM login_attempts WHERE attempted_at < ?", (now - 900,))
+        failures = db.execute("SELECT COUNT(*) FROM login_attempts WHERE ip = ?", (ip,)).fetchone()[0]
+    if failures >= 5:
+        return jsonify(error="尝试次数过多，请 15 分钟后重试"), 429
+    auth = current_auth()
+    if not check_password_hash(auth["password_hash"], current):
+        with connect() as db:
+            db.execute("INSERT INTO login_attempts (ip, attempted_at) VALUES (?, ?)", (ip, now))
+        return jsonify(error="当前密码不正确"), 400
+    new_hash = generate_password_hash(new, method="pbkdf2:sha256:600000")
+    with connect() as db:
+        cursor = db.execute("UPDATE admin_auth SET password_hash = ?, version = version + 1 WHERE id = 1 AND version = ?", (new_hash, auth["version"]))
+        if cursor.rowcount != 1:
+            return jsonify(error="密码已在其他会话更新，请重新登录"), 409
+        version = db.execute("SELECT version FROM admin_auth WHERE id = 1").fetchone()[0]
+        db.execute("DELETE FROM login_attempts WHERE ip = ?", (ip,))
+    session["auth_version"] = version
+    session["csrf"] = secrets.token_urlsafe(32)
+    return jsonify(ok=True, csrf=session["csrf"])
 
 
 @app.post("/api/logout")

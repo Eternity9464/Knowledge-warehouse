@@ -490,6 +490,21 @@ async function deleteStoredFile(id) {
   catch (error) { showToast(error.message); }
 }
 
+async function savePassword(event) {
+  event.preventDefault();
+  const form = $('password-form');
+  const data = Object.fromEntries(new FormData(form).entries());
+  const error = $('password-error'); error.textContent = '';
+  if (data.new_password !== data.confirm_password) { error.textContent = '两次输入的新密码不一致'; return; }
+  const button = $('password-save'); button.disabled = true;
+  try {
+    const result = await api('/api/password', { method: 'POST', body: JSON.stringify(data) });
+    state.csrf = result.csrf;
+    $('password-dialog').close(); form.reset(); showToast('密码已更新，其他设备需重新登录');
+  } catch (failure) { error.textContent = failure.message; }
+  finally { button.disabled = false; }
+}
+
 document.addEventListener('DOMContentLoaded', async () => {
   $('login-form').addEventListener('submit', async (event) => {
     event.preventDefault(); const button = event.submitter; button.disabled = true; $('login-error').textContent = '';
@@ -500,6 +515,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     finally { button.disabled = false; }
   });
   $('logout-btn').onclick = async () => { try { await api('/api/logout', { method: 'POST' }); } catch (_) {} state.csrf = null; state.entries = []; state.bookmarks = []; state.files = []; showLogin(); };
+  $('change-password-btn').onclick = () => { $('password-form').reset(); $('password-error').textContent = ''; $('sidebar').classList.remove('open'); $('password-dialog').showModal(); $('current-password').focus(); };
+  $('password-form').onsubmit = savePassword;
   $('home-nav').onclick = () => { state.deviceType = ''; state.brand = ''; state.model = ''; showPage('config'); render(); };
   $('bookmarks-nav').onclick = () => showPage('bookmarks');
   $('files-nav').onclick = () => showPage('files');

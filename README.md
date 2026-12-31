@@ -1,6 +1,6 @@
 # 运维知识工作台
 
-访问：`http://10.18.4.11:8088/`。管理员账号为 `admin`，密码由部署时单独设置。
+访问：`http://10.18.4.11:8088/`。管理员账号为 `admin`，初始密码由部署时单独设置；登录后可在侧栏点击“修改密码”。
 
 ## 使用
 
@@ -12,7 +12,7 @@
 
 ## 部署与数据
 
-项目目录：`/opt/switch-config-kb`。SQLite 数据库：`/opt/switch-config-kb/data/knowledge.db`，文件内容存储在 `/opt/switch-config-kb/data/files/`。整个 `data` 目录由 Docker 挂载到容器的 `/data`，重建容器不会删除数据。配置文件 `.env` 存储会话密钥与管理员密码哈希，权限应保持 `600`。
+项目目录：`/opt/switch-config-kb`。SQLite 数据库：`/opt/switch-config-kb/data/knowledge.db`，文件内容存储在 `/opt/switch-config-kb/data/files/`。整个 `data` 目录由 Docker 挂载到容器的 `/data`，重建容器不会删除数据。配置文件 `.env` 存储会话密钥和首次启动使用的管理员密码哈希，权限应保持 `600`。启动后当前密码哈希保存在数据库的 `admin_auth` 表中；网页改密立即生效，无需重启容器，并使其他设备的旧会话失效。备份与恢复密码时应以数据库为准。
 
 首次部署需先创建 `.env`，脚本会交互式设置 `admin` 密码并写入密码哈希，不会覆盖已有密钥。把 `compose.yaml` 中的绑定 IP 改成目标服务器地址后启动：
 
